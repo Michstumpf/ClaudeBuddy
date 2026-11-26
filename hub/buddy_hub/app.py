@@ -50,6 +50,18 @@ log = logging.getLogger("buddy.hub")
 SIMULATOR = Path(__file__).resolve().parents[2] / "simulator" / "index.html"
 # Dictation target for sessions outside tmux: the window that has focus on the hub machine.
 FOCUS_TARGET = "focus"
+DEFERRED_ONE_BY_ONE = 3  # a bigger backlog of held notices is told as one summary
+SOURCES = {"github": "do GitHub", "jira": "do Jira", "slack": "do Slack"}
+
+
+def backlog_summary(kinds: list[str]) -> str:
+    """'Enquanto você estava fora: 5 avisos do GitHub e 2 do Jira.' for held notices."""
+    counts = {k: kinds.count(k) for k in dict.fromkeys(kinds)}
+    parts = [f"{n} {SOURCES.get(k, 'de ' + k)}" for k, n in counts.items()]
+    first = next(iter(counts.values()))
+    parts[0] = parts[0].replace(" ", " avisos " if first > 1 else " aviso ", 1)
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " e " + parts[-1]
+    return f"Enquanto você estava fora: {joined}."
 
 
 class NetworkAllowlist:
@@ -273,11 +285,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.sleep(github_watch.POLL_SECONDS)
 
     async def flush_deferred() -> None:
-        """Notices that shouldn't interrupt focus (pomodoro, meeting) wait for it to end."""
-        while deferred and not hub.extra.get("focus") and not hub.night:
-            text, kind = deferred.pop(0)
+        """Notices that shouldn't interrupt focus (pomodoro, meeting) or the night wait for
+        it to end. A backlog (a night, a long meeting) becomes one summary, not a bubble
+        every 16 s for as long as it takes."""
+        if not deferred or hub.extra.get("focus") or hub.night:
+            return
+        unique = list(dict.fromkeys(deferred))
+        deferred.clear()
+        if len(unique) > DEFERRED_ONE_BY_ONE:
+            await send_notice(backlog_summary([kind for _, kind in unique]), "summary")
+            return
+        for i, (text, kind) in enumerate(unique):
+            if i:
+                await asyncio.sleep(16)  # one bubble at a time
             await send_notice(text, kind)
-            await asyncio.sleep(16)  # one bubble at a time
 
     async def jira_loop() -> None:
         creds = work_watch.jira_credentials(settings.jira_site, settings.jira_email)

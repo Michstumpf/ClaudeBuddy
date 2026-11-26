@@ -70,8 +70,11 @@ def test_pomodoro_from_the_buddy_sets_focus_and_notices():
         first = ws.receive_json()
         assert first["pomodoro"] is None and first["focus"] is None
         ws.send_json({"type": "pomodoro", "action": "start"})
-        msgs = [ws.receive_json() for _ in range(3)]
-        state = next(m for m in msgs if m["type"] == "state")
+        # The hub's background loops (weather, GitHub...) may send states of their own first.
+        msgs = []
+        while not any(m["type"] == "notice" for m in msgs) and len(msgs) < 10:
+            msgs.append(ws.receive_json())
+        state = next(m for m in msgs if m["type"] == "state" and m["focus"])
         notice = next(m for m in msgs if m["type"] == "notice")
         assert state["focus"] == "pomodoro" and state["pomodoro"]["phase"] == "focus"
         assert notice["kind"] == "pomodoro" and "foco" in notice["text"]
