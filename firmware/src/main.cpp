@@ -20,7 +20,8 @@
 //   {"type":"_tap","x":..,"y":..}  test tap (Wokwi scenarios)
 //   {"type":"_battery","percent":..,"charging":..}  fake battery level (Wokwi has none)
 //   {"type":"_config","ssid":..,"password":..,"host":..,"port":..,"token":..}
-//                                  save WiFi + hub to flash and restart
+//                                  save to flash and restart; ssid adds a WiFi network
+//                                  (up to 5 kept, tried in turn), "forget":ssid drops one
 //   {"type":"_sensors"}            print raw sensor readings every 200 ms (again: stop)
 //   {"type":"_shake"}              act as if the Buddy was shaken (asks the hub for a joke)
 //   {"type":"_restart"}            restart the chip (like after a firmware update)
@@ -75,8 +76,10 @@ static bool local_command(const std::string& json) {
   }
   if (doc["type"] == "_config") {
     net::HubConfig c = net::load_config();
-    if (doc["ssid"].is<const char*>()) c.ssid = doc["ssid"].as<const char*>();
-    if (doc["password"].is<const char*>()) c.password = doc["password"].as<const char*>();
+    if (doc["ssid"].is<const char*>()) net::add_network(c, doc["ssid"].as<const char*>(), doc["password"] | "");
+    if (doc["forget"].is<const char*>())
+      for (auto it = c.networks.begin(); it != c.networks.end(); ++it)
+        if (it->ssid == doc["forget"].as<const char*>()) { c.networks.erase(it); break; }
     if (doc["host"].is<const char*>()) c.host = doc["host"].as<const char*>();
     if (doc["token"].is<const char*>()) c.token = doc["token"].as<const char*>();
     c.port = doc["port"] | c.port;
@@ -100,7 +103,6 @@ static void on_status(const char* status, bool connected) {
 }
 
 static bool night_ = false;
-static net::HubConfig cfg_;
 static bool near_ = false;
 static int light_ = -1;
 
@@ -127,7 +129,7 @@ static void play(const std::string& url) {
   if (!hal::board::kHasAudio || url.empty() || night_ || ui::settings().volume == "off") return;
   std::vector<uint8_t> wav;
   const uint32_t started = millis();
-  const bool got = net::download(cfg_, url, wav);
+  const bool got = net::download(net::hub_config(), url, wav);
   const bool playing = got && hal::board::play_wav(wav.data(), wav.size());
   Serial.printf("audio: download %s (%u bytes, %lu ms), play %s\n", got ? "ok" : "failed", (unsigned)wav.size(),
                 (unsigned long)(millis() - started), playing ? "started" : "not started");
@@ -151,7 +153,7 @@ static void stop_dictation(const std::string& session_id) {
     return;
   }
   ui::show_message("Transcrevendo…", "");
-  net::Transcription t = net::transcribe(cfg_, pcm, samples);
+  net::Transcription t = net::transcribe(net::hub_config(), pcm, samples);
   ui::show_message("", "");  // clears the overlay (see show_message)
   if (!t.ok) {
     ui::on_notice(("Não consegui transcrever. " + t.detail).c_str());
@@ -180,7 +182,7 @@ static void mic_finish(bool send) {
     ui::show_transcript(true, "");
     return;
   }
-  net::Transcription t = net::transcribe(cfg_, pcm, samples, 16000, false);
+  net::Transcription t = net::transcribe(net::hub_config(), pcm, samples, 16000, false);
   Serial.printf("mic: %.1fs recorded, transcription %s (%u chars)\n", samples / 16000.0f, t.ok ? "ok" : "failed",
                 (unsigned)t.text.size());
   ui::show_transcript(t.ok, t.ok ? t.text : t.detail);
@@ -261,8 +263,7 @@ void setup() {
 #if !defined(BOARD_WOKWI_S3)  // Wokwi can't host an access point: keep the serial link there
   if (!net::configured()) open_setup_portal();  // first boot: set up from the phone
 #endif
-  cfg_ = net::load_config();
-  net::hub_begin(cfg_, on_message, on_status);
+  net::hub_begin(net::load_config(), on_message, on_status);
   Serial.println("buddy: ready");
 }
 

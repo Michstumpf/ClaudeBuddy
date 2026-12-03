@@ -34,7 +34,7 @@ from .battery import BatteryWatch, notify_desktop
 from . import intents
 from .claude_usage import ClaudeUsage
 from .daystats import DayStats
-from . import calendar_watch, github_watch, work_watch
+from . import announce, calendar_watch, github_watch, work_watch
 from .focus_typer import FocusTyper
 from .jokes import JokeTeller
 from .local_sessions import read_local_sessions
@@ -492,6 +492,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         tasks = [asyncio.create_task(housekeeping())]
+        if settings.listen not in ("127.0.0.1", "localhost", "::1"):  # reachable on the LAN: tell the Buddy where
+            tasks.append(asyncio.create_task(announce.announce_loop(settings.port, settings.allowed_networks)))
         if settings.background_extras:
             tasks += [asyncio.create_task(joke_loop()), asyncio.create_task(weather_loop()),
                       asyncio.create_task(claude_usage_loop()), asyncio.create_task(github_loop()),

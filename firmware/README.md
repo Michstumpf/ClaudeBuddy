@@ -54,15 +54,17 @@ Configuração, do menor para o maior peso:
    ```
    {"type":"_config","ssid":"MinhaRede","password":"…","host":"192.168.0.10","port":8765,"token":"…"}
    ```
-   (Depois vem a configuração pelo celular, com a rede "Buddy-setup".)
+   Cada `ssid` **adiciona** uma rede: o Buddy guarda até 5 e tenta uma de cada vez (15 s cada) até entrar; a última que funcionou é a primeira na próxima. `{"type":"_config","forget":"MinhaRede"}` remove uma. Para não digitar a senha no terminal visível: `~/.platformio/penv/bin/python tools/add_wifi.py "MinhaRede"` (pede a senha sem mostrar).
 
-**Pelo celular (primeiro uso, ou ⚙ → "WiFi e hub" → Configurar):** o Buddy abre a rede WiFi **Buddy-setup**; conecte o celular, abra `192.168.4.1`, escolha o WiFi de casa e informe o IP do hub (o Ubuntu na rede de casa), a porta e o token. Ele salva e reinicia. (WiFiManager; não roda no Wokwi, que não cria pontos de acesso.)
+**Onde está o hub:** o hub se anuncia na rede local por mDNS (`_claude-buddy._tcp`, `hub/buddy_hub/announce.py`), com o IP que tiver em cada rede de `allowed_networks`. O Buddy procura esse anúncio ao entrar no WiFi e de novo a cada 20 s sem hub; o `host` salvo só vale quando não há anúncio. Assim o notebook pode trocar de rede (ou de IP) sem reconfigurar o Buddy, desde que os dois estejam na mesma rede.
+
+**Pelo celular (primeiro uso, ou ⚙ → "WiFi e hub" → Configurar):** o Buddy abre a rede WiFi **Buddy-setup**; conecte o celular, abra `192.168.4.1`, escolha o WiFi e informe o token (o endereço do hub é opcional, por causa do anúncio). A rede escolhida entra na lista. (WiFiManager; não roda no Wokwi, que não cria pontos de acesso.)
 
 **Atualização sem cabo (OTA):** com o Buddy no WiFi, `BUDDY_DEVICE_IP=<ip do Buddy> BUDDY_HUB_TOKEN=$(cat ~/.config/claude-buddy/token) pio run -e m5_cores3_ota -t upload`. O token do hub é a senha; a tela mostra "atualizando o firmware…".
 
 **No Wokwi gratuito o WiFi funciona, mas o hub não é alcançável:** `host.wokwi.internal` depende do gateway privado, que é só dos planos pagos. O WebSocket é validado no CoreS3; no simulador, use a ponte serial.
 
-**Para o CoreS3 alcançar o hub** ele precisa escutar na rede local (`--host 0.0.0.0`, hoje é só `127.0.0.1`). Isso fica para quando a placa chegar, com o cuidado de aceitar só a rede de casa: o Ubuntu é um notebook de trabalho que pode estar em outras redes.
+**Para o CoreS3 alcançar o hub** ele escuta na rede local (`listen = "0.0.0.0"`) e só atende as redes de `allowed_networks` (README da raiz): o Ubuntu é um notebook de trabalho que pode estar em outras redes. Cada rede onde o Buddy pode estar precisa estar nessa lista.
 
 ## CoreS3: voz e sensores
 

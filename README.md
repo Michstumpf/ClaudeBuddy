@@ -108,6 +108,8 @@ allowed_networks = ["127.0.0.0/8", "::1/128", "100.64.0.0/10", "192.168.0.0/24"]
 
 Fora dessas redes o hub responde 403 (e fecha WebSockets), **mesmo com o token certo** — o Ubuntu é um notebook que entra em outras redes.
 
+Com `listen` fora do localhost, o hub também se anuncia por mDNS (`_claude-buddy._tcp`, só nos endereços dessas redes; nunca Docker, Tailscale nem loopback). O Buddy acha o hub por aí, então o IP do notebook pode mudar. Precisa do pacote `zeroconf` (`hub/requirements.txt`).
+
 ## Configuração da instalação
 
 `hub/config.example.toml` lista tudo o que dá para ajustar (cidade padrão, voz, modelo do Whisper, worker da GPU, piadas…). Copie para `~/.config/claude-buddy/config.toml` (ou aponte `BUDDY_CONFIG`) e deixe só o que quiser mudar.
