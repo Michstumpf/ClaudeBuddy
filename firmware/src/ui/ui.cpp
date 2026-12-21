@@ -1365,9 +1365,16 @@ void begin(Sender send) {
   lv_obj_t* cap = box(bar, 0, 0, 2, 5, kMuted);
   lv_obj_align_to(cap, batt_shell_, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
   batt_fill_ = box(batt_shell_, 2, 2, 0, 7, kOk);
-  batt_bolt_ = text(batt_shell_, &buddy_font_11, kFg);
-  lv_label_set_text(batt_bolt_, "+");
-  lv_obj_center(batt_bolt_);
+  // Charging: a lightning bolt left of the cell (drawn, the font has no glyph).
+  static const lv_point_precise_t kBolt[] = {{5, 0}, {1, 6}, {6, 5}, {2, 11}};
+  batt_bolt_ = lv_line_create(bar);
+  lv_line_set_points(batt_bolt_, kBolt, 4);
+  lv_obj_set_size(batt_bolt_, 7, 11);
+  lv_obj_set_style_line_width(batt_bolt_, 2, 0);
+  lv_obj_set_style_line_color(batt_bolt_, kWarn, 0);
+  lv_obj_set_style_line_rounded(batt_bolt_, true, 0);
+  lv_obj_align_to(batt_bolt_, batt_shell_, LV_ALIGN_OUT_LEFT_MID, -3, 0);
+  lv_obj_add_flag(batt_bolt_, LV_OBJ_FLAG_HIDDEN);
   bar_right_ = text(bar, &buddy_font_11, kMuted);
   lv_label_set_text(bar_right_, "");
   lv_obj_align_to(bar_right_, batt_shell_, LV_ALIGN_OUT_LEFT_MID, -6, 0);
@@ -1457,6 +1464,8 @@ void show_message(const char* line1, const char* line2) {
   lv_refr_now(nullptr);  // the portal blocks the loop: draw now
 }
 
+static int batt_anim_from_ = -1;  // fill width the charging animation starts at, -1 = none
+
 void set_battery(int percent, bool charging) {
   battery_ = percent;
   charging_ = charging;
@@ -1465,17 +1474,40 @@ void set_battery(int percent, bool charging) {
     lv_label_set_text(bar_right_, "");
     lv_obj_add_flag(batt_shell_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(cap, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(batt_bolt_, LV_OBJ_FLAG_HIDDEN);
+    lv_anim_delete(batt_fill_, nullptr);
+    batt_anim_from_ = -1;
     return;
   }
   lv_obj_remove_flag(batt_shell_, LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(cap, LV_OBJ_FLAG_HIDDEN);
-  const lv_color_t c = percent <= 15 ? kBad : percent <= 40 ? kWarn : kOk;
-  lv_obj_set_width(batt_fill_, 18 * (percent > 100 ? 100 : percent) / 100);
+  const int width = 18 * (percent > 100 ? 100 : percent) / 100;
+  const lv_color_t c = charging ? kOk : percent <= 15 ? kBad : percent <= 40 ? kWarn : kOk;
   lv_obj_set_style_bg_color(batt_fill_, c, 0);
+  // Charging below full: the fill grows from the charge to full, over and over,
+  // like the simulator's batt-charge animation. Restarted only when it changes.
+  const int from = charging && percent < 100 ? width : -1;
+  if (from != batt_anim_from_) {
+    batt_anim_from_ = from;
+    lv_anim_delete(batt_fill_, nullptr);
+    lv_obj_set_width(batt_fill_, width);
+    if (from >= 0) {
+      lv_anim_t a;
+      lv_anim_init(&a);
+      lv_anim_set_var(&a, batt_fill_);
+      lv_anim_set_exec_cb(&a, [](void* obj, int32_t w) { lv_obj_set_width(static_cast<lv_obj_t*>(obj), w); });
+      lv_anim_set_values(&a, from, 18);
+      lv_anim_set_duration(&a, 1200);
+      lv_anim_set_repeat_delay(&a, 300);
+      lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
+      lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+      lv_anim_start(&a);
+    }
+  }
   if (charging) lv_obj_remove_flag(batt_bolt_, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(batt_bolt_, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text_fmt(bar_right_, "%d%%", percent);
   lv_obj_set_style_text_color(bar_right_, percent <= 15 && !charging ? kBad : kMuted, 0);
-  lv_obj_align_to(bar_right_, batt_shell_, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  lv_obj_align_to(bar_right_, charging ? batt_bolt_ : batt_shell_, LV_ALIGN_OUT_LEFT_MID, charging ? -4 : -6, 0);
   refresh();
 }
 

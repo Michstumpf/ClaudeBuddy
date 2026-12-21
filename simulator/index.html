@@ -244,8 +244,14 @@
   .batt.hide { display: none; }
   .batt .cell { position: relative; width: 22px; height: 11px; border: 1px solid #b9b4ad; border-radius: 2px; }
   .batt .cell::after { content: ""; position: absolute; right: -4px; top: 3px; width: 2px; height: 5px; background: #b9b4ad; }
-  .batt .fill { position: absolute; left: 1px; top: 1px; bottom: 1px; background: var(--ok); }
-  .batt .bolt { position: absolute; inset: -2px 0 0; text-align: center; font-size: 10px; color: #fff; }
+  .batt .fill { position: absolute; left: 1px; top: 1px; bottom: 1px; width: var(--w, 0px); background: var(--ok); }
+  /* Charging: a lightning bolt beside the cell and the fill growing from the
+     charge to full, over and over (like a phone). The firmware mirrors it. */
+  .batt .bolt { display: none; width: 7px; height: 11px; margin-right: -2px; }
+  .batt.charging .bolt { display: block; }
+  .batt.charging .fill { background: var(--ok) !important; }
+  .batt.charging.filling .fill { animation: batt-charge 1.5s ease-in infinite; }
+  @keyframes batt-charge { from { width: var(--w, 0px); } 80%, to { width: 18px; } }
   .batt.low { color: var(--bad); }
   .batt.low .cell { border-color: var(--bad); }
 </style>
@@ -419,7 +425,7 @@
         </div>
       </div>
 
-      <div class="bar"><span id="barLeft">—</span><span class="pomo" id="pomo"></span><span><span class="batt hide" id="batt"><span id="battPct"></span><span class="cell"><span class="fill" id="battFill"></span><span class="bolt" id="battBolt">+</span></span></span><span id="barRight"></span></span></div>
+      <div class="bar"><span id="barLeft">—</span><span class="pomo" id="pomo"></span><span><span class="batt hide" id="batt"><span id="battPct"></span><svg class="bolt" viewBox="0 0 7 11"><polyline points="5,0 1,6 6,5 2,11" fill="none" stroke="var(--warn)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><span class="cell"><span class="fill" id="battFill"></span></span></span><span id="barRight"></span></span></div>
     </div></div></div>
     <div class="mic-holes"><i></i><i></i><i></i><i></i><i></i></div>
   </div>
@@ -592,9 +598,10 @@ function render() {
   $("batt").classList.toggle("hide", !b || !showBattery);
   if (b) {
     $("battPct").textContent = `${b.percent}%`;
-    $("battFill").style.width = `${Math.round(18 * b.percent / 100)}px`;
+    $("battFill").style.setProperty("--w", `${Math.round(18 * Math.min(b.percent, 100) / 100)}px`);
     $("battFill").style.background = b.percent <= 15 ? "var(--bad)" : b.percent <= 40 ? "var(--warn)" : "var(--ok)";
-    $("battBolt").style.display = b.charging ? "" : "none";
+    $("batt").classList.toggle("charging", !!b.charging);
+    $("batt").classList.toggle("filling", !!b.charging && b.percent < 100);
     $("batt").classList.toggle("low", b.percent <= 15 && !b.charging);
   }
   const skin = (state.settings && state.settings.skin) || "classic";
