@@ -33,6 +33,7 @@ void power_off();      // cuts the power (with USB plugged in, the charger may w
 // rotated after some resets is being tracked down with them.
 const char* panel_variant();
 int reset_reason();
+int panel_dummy_bits();  // the driver's dummy read bits (32 on the CoreS3's E driver), -1 elsewhere
 
 // ---- audio (kHasAudio). Mic and speaker may share one bus: recording stops playback.
 // 16 kHz mono PCM. record_loop() must be called often while recording.

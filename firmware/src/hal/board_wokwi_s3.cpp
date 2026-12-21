@@ -61,6 +61,7 @@ Sensors read_sensors() { return {}; }
 
 const char* panel_variant() { return ""; }
 int reset_reason() { return (int)esp_reset_reason(); }
+int panel_dummy_bits() { return -1; }
 
 }  // namespace hal::board
 #endif

@@ -144,13 +144,47 @@ void join(size_t i) {
 void point_at_hub() {
   std::string host = cfg_.host;
   uint16_t port = cfg_.port;
-  const int found = MDNS.queryService("claude-buddy", "tcp");
-  for (int i = 0; i < found; i++) {
-    const IPAddress ip = MDNS.address(i);
-    if (ip == IPAddress()) continue;
-    host = ip.toString().c_str();
-    port = MDNS.port(i);
-    break;
+  // The hub announces one address per network it is on (home WiFi, the desk's
+  // cable...), and only the one on the Buddy's own subnet is reachable: pick it,
+  // else the first. MDNS.address() would only give the first.
+  mdns_result_t* results = nullptr;
+  int found = 0;
+  const uint32_t mask = (uint32_t)WiFi.subnetMask(), mine = (uint32_t)WiFi.localIP() & mask;
+  IPAddress first, local;
+  uint16_t first_port = 0, local_port = 0;
+  if (mdns_query_ptr("_claude-buddy", "_tcp", 3000, 4, &results) == ESP_OK) {
+    for (mdns_result_t* r = results; r; r = r->next, found++) {
+      auto consider = [&](const IPAddress& ip) {
+        if (ip == IPAddress()) return;
+        if (first == IPAddress()) { first = ip; first_port = r->port; }
+        if (local == IPAddress() && ((uint32_t)ip & mask) == mine) { local = ip; local_port = r->port; }
+      };
+      for (mdns_ip_addr_t* a = r->addr; a; a = a->next)
+        if (a->addr.type == MDNS_IP_PROTOCOL_V4) consider(IPAddress(a->addr.u_addr.ip4.addr));
+      // The hub also lists its addresses in the TXT record ("addrs"): the A
+      // records do not always come back with the service.
+      for (size_t t = 0; t < r->txt_count; t++) {
+        if (strcmp(r->txt[t].key, "addrs") != 0 || !r->txt[t].value) continue;
+        String list(r->txt[t].value);
+        if (r->txt_value_len) list = list.substring(0, r->txt_value_len[t]);
+        int start = 0;
+        while (start < (int)list.length()) {
+          int comma = list.indexOf(',', start);
+          if (comma < 0) comma = list.length();
+          IPAddress ip;
+          if (ip.fromString(list.substring(start, comma))) consider(ip);
+          start = comma + 1;
+        }
+      }
+    }
+    mdns_query_results_free(results);
+  }
+  const IPAddress pick = local != IPAddress() ? local : first;
+  if (pick != IPAddress()) {
+    host = pick.toString().c_str();
+    port = local != IPAddress() ? local_port : first_port;
+  } else {
+    found = 0;  // announced without any address: use the saved one
   }
   if (host.empty()) {
     Serial.println("hub: not announced on this network and no address saved");

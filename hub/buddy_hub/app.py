@@ -628,7 +628,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             while True:
                 msg = json.loads(await ws.receive_text())
                 kind = msg.get("type")
-                if kind not in ("ping", "battery"):  # a touch, a decision, a dictation: the Buddy in use
+                if kind not in ("ping", "battery", "hello"):  # a touch, a decision, a dictation: the Buddy in use
                     last_active[ws] = time.time()
                     if kind == "touch" and hub.night:
                         await set_night(False, "touch")
@@ -650,6 +650,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     if alert:
                         asyncio.get_running_loop().run_in_executor(None, notify_desktop, alert)
                     await hub.notify(None)
+                elif kind == "hello":  # how the Buddy booted: tracks the screen that comes up rotated
+                    log.info("device connected: panel %s (dummy %s), reset reason %s, up %ss",
+                             msg.get("panel"), msg.get("dummy_bits"), msg.get("reset_reason"), msg.get("uptime_s"))
                 elif kind == "night":  # the device itself: screen face down on the desk / picked up
                     await set_night(bool(msg.get("on")), "device")
                 elif kind == "pomodoro":

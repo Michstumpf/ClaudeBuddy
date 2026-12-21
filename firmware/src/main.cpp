@@ -100,6 +100,11 @@ static void send_to_hub(const std::string& json) {
 static void on_status(const char* status, bool connected) {
   Serial.printf("link: %s\n", status);
   ui::set_link(status, connected);
+  static bool was_connected = false;
+  if (connected && !was_connected)
+    send_to_hub(app::hello(hal::board::panel_variant(), hal::board::panel_dummy_bits(),
+                           hal::board::reset_reason(), millis() / 1000));
+  was_connected = connected;
 }
 
 static bool night_ = false;

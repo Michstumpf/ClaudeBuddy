@@ -143,6 +143,16 @@ std::string battery(int percent, bool charging) {
   return dump(doc);
 }
 
+std::string hello(const char* panel, int dummy_bits, int reset_reason, uint32_t uptime_s) {
+  JsonDocument doc;
+  doc["type"] = "hello";
+  doc["panel"] = panel;
+  doc["dummy_bits"] = dummy_bits;
+  doc["reset_reason"] = reset_reason;
+  doc["uptime_s"] = uptime_s;
+  return dump(doc);
+}
+
 std::string dictate(const std::string& session_id, const std::string& text) {
   JsonDocument doc;
   doc["type"] = "dictate";

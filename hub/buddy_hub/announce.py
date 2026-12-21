@@ -61,6 +61,8 @@ async def announce_loop(port: int, allowed: list | None) -> None:
                     zc = AsyncZeroconf(interfaces=addresses)
                     info = ServiceInfo(SERVICE, f"Claude Buddy hub on {socket.gethostname()}.{SERVICE}",
                                        port=port, addresses=[socket.inet_aton(a) for a in addresses],
+                                       # also as text: the ESP32's mDNS client drops the A records
+                                       properties={"addrs": ",".join(addresses)},
                                        server=f"{socket.gethostname()}.local.")
                     await zc.async_register_service(info, allow_name_change=True)
                 log.info("announcing the hub on %s", ", ".join(addresses) or "no network")
