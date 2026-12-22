@@ -9,10 +9,14 @@ Mascote de mesa num **M5Stack CoreS3** (ESP32-S3, tela 2" 320×240 touch, 2 micr
 - mostra o estado das sessões do Claude Code (rostos: trabalhando, esperando, terminou, dormindo, offline);
 - aprova/nega `PermissionRequest` com um toque;
 - recebe ditado por voz e entrega na sessão certa;
-- (futuro) responde falando.
+- responde falando (respostas resumidas, piadas e avisos pelo alto-falante).
 
-O CoreS3 ainda não chegou. O firmware já compila para ele (`pio run -e m5_cores3`, via M5Unified) e as telas são testadas no Wokwi com ESP32-S3 + ILI9341 (mesma resolução).
-Quando chegar: gravar pelo USB-C, conferir tela/toque/bateria, depois áudio (segurar na tela para falar; respostas e piadas pelo alto-falante), e aproveitar proximidade (acordar ao chegar perto), luz (brilho) e acelerômetro (chacoalhar = piada). A carcaça vira capa/suporte de TV retrô para o CoreS3.
+O CoreS3 está em uso na mesa: tela, toque, bateria, áudio (ditar, comandos de voz, falas) e sensores funcionam. Gravação pelo USB-C (direto no notebook, não pela dock; regra udev `70-m5stack.rules` dá acesso a `/dev/ttyACM0`) ou por OTA (ver `firmware/README.md`). As telas continuam validadas primeiro no simulador e no Wokwi (ESP32-S3 + ILI9341, mesma resolução). A carcaça vira capa/suporte de TV retrô para o CoreS3.
+
+Estado do hardware (2026-12-22):
+- **Redes:** o Buddy guarda até 5 redes WiFi (hoje MS_WIFI e RNV_MT_MESH, que não se enxergam) e acha o hub por mDNS (`_claude-buddy._tcp`). O cliente mDNS do ESP32 não traz os registros A, então o hub também manda os endereços no TXT `addrs` e o Buddy escolhe o da própria sub-rede. Nova rede: `firmware/tools/add_wifi.py "SSID"` (pede a senha sem eco).
+- **Tela girada 90°:** aparece às vezes depois de reinícios; o driver detectado é o certo (ILI9342C), mas a geometria sobe "em pé" (240x320 após `setRotation(1)`). Causa não achada no M5GFX. O boot registra a geometria e a restaura quando vem errada; a cada conexão o Buddy manda um `hello` (painel, motivo do reset) que o hub loga como `device connected: ...`. A correção automática ainda não foi vista agindo.
+- **Pendente de calibrar:** sensor de luz (lê só 0-27) e limiar de proximidade.
 
 ## Máquinas do Michael
 
@@ -52,7 +56,7 @@ Feito (fases 0–2):
 - `hub/buddy_hub/worker.py`: worker de STT na GPU (Windows/CUDA, `large-v3-turbo`), com `/health` que diz "ocupado" quando a GPU está em uso; `RemoteFirst` no hub tenta o worker e cai para a CPU.
 - `hub/buddy_hub/tts.py`: resposta falada (Piper, voz `pt_BR-faber-medium` em `~/.local/share/claude-buddy/voices`). Toca no Buddy/simulador se houver um conectado, senão nas caixas do Ubuntu. O hub nunca loga o texto de prompts nem respostas (as sessões da Portrait também reportam).
 - `jokes.py`, `weather.py`, `prefs.py`: piadas (Haiku + lista local), clima (Open-Meteo) e preferências da tela ⚙.
-- `tests/`: 86 testes passando (`pytest -q tests`; `pytest.ini` com timeout de 30 s por teste).
+- `tests/`: 181 testes passando (`pytest -q tests`; `pytest.ini` com timeout de 30 s por teste).
 
 **Validado no Ubuntu em 2026-10-01** com uma sessão real em tmux: status, ditado via `tmux send-keys`, aprovar e negar (pelo Buddy falso via WebSocket e pelo simulador no Chrome), timeout caindo para o diálogo normal.
 
@@ -69,15 +73,15 @@ Aprendizados da validação:
 1. ~~No Ubuntu: validar hub + hooks + tmux com uma sessão real~~ (feito em 2026-10-01; clone em `~/personal/ClaudeBuddy`).
 2. Atalho de ditado no notebook Windows (segurar tecla → mic → STT → `POST /api/dictate` no hub via Tailscale).
 3. ~~STT na GPU do desktop~~ (instalado em 2026-10-01): worker `large-v3-turbo` em CUDA no `desktop-pc01` (RTX 3070 Ti, ~2 GB de VRAM), tarefa agendada no login, firewall só para o Tailscale; hub com `BUDDY_STT_REMOTE=http://desktop-pc01:8766` em `~/.config/systemd/user/claude-buddy-hub.service.d/override.conf`. Com o desktop ligado, o hub fica em ~50 MB de RAM (o modelo local só carrega no fallback).
-4. Firmware (`firmware/`, ver `firmware/README.md`): **começado em 2026-10-01**. PlatformIO (pioarduino, Arduino core 3.x) + LVGL 9 + LovyanGFX + ArduinoJson, simulado no Wokwi com ESP32-S3 + ILI9341 (o C5 é alpha lá). Feito: protocolo + regras do rosto (testes no host), tela do rosto com sprite, olhos por humor, spinner, clima, balão de piada, barra de status; `tools/screens.py` tira uma captura de cada estado numa só simulação. Token do Wokwi CLI em `~/.config/claude-buddy/wokwi_token`. Telas de lista, sessão, aprovação (com contagem regressiva por `expires_in`) e configurações feitas e testadas com toques simulados; `tools/hub_bridge.py` liga o Buddy simulado ao hub real. WiFi + WebSocket feitos (`src/net/hub_link.cpp`, config por variáveis na compilação ou `_config` pela serial, salva em NVS); no Wokwi gratuito o WiFi conecta mas o hub não é alcançável (gateway privado é pago), então o WebSocket será validado no CoreS3. **Falta:** ditado (precisa do microfone da placa), o hub escutar na rede de casa (`0.0.0.0` só para a rede local) (ver se o gateway privado do Wokwi alcança o hub), configuração inicial por portal WiFi, OTA, e o ambiente da placa real quando chegar.
+4. Firmware (`firmware/`, ver `firmware/README.md`): **começado em 2026-10-01**. PlatformIO (pioarduino, Arduino core 3.x) + LVGL 9 + LovyanGFX + ArduinoJson, simulado no Wokwi com ESP32-S3 + ILI9341 (o C5 é alpha lá). Feito: protocolo + regras do rosto (testes no host), tela do rosto com sprite, olhos por humor, spinner, clima, balão de piada, barra de status; `tools/screens.py` tira uma captura de cada estado numa só simulação. Token do Wokwi CLI em `~/.config/claude-buddy/wokwi_token`. Telas de lista, sessão, aprovação (com contagem regressiva por `expires_in`) e configurações feitas e testadas com toques simulados; `tools/hub_bridge.py` liga o Buddy simulado ao hub real. WiFi + WebSocket feitos (`src/net/hub_link.cpp`, config por variáveis na compilação ou `_config` pela serial, salva em NVS); no Wokwi gratuito o WiFi conecta mas o hub não é alcançável (gateway privado é pago), então o WebSocket será validado no CoreS3. Depois vieram ditado, hub na rede de casa, portal WiFi, OTA e o ambiente da placa real (`m5_cores3`), todos em uso.
 5. Carcaça na Bambu A1 (estilo TV retrô com antena + LED; OpenSCAD paramétrico; mic na frente, speaker em câmara separada; PLA/PETG; sem logo da Anthropic se publicar).
-6. Agente falante: resposta falada a perguntas por voz, com resumo do **Claude Haiku** (`summarizer.py`, chave da Portrait em `~/.config/claude-buddy/anthropic_key`) e voz **XTTS-v2 na GPU** (`/speak` no worker; fallback Piper). Modo noite por voz ("boa noite"/"bom dia"). **Falta:** a chave do Haiku no Ubuntu e rodar de novo o `install-worker.ps1` no desktop para instalar a voz (o XTTS nunca rodou de verdade ainda); alto-falante do Buddy quando o hardware chegar.
+6. Agente falante: resposta falada a perguntas por voz, com resumo do **Claude Haiku** (`summarizer.py`, chave da Portrait em `~/.config/claude-buddy/anthropic_key`) e voz **XTTS-v2 na GPU** (`/speak` no worker; fallback Piper). Modo noite por voz ("boa noite"/"bom dia"). **Falta:** a chave do Haiku no Ubuntu e rodar de novo o `install-worker.ps1` no desktop para instalar a voz (o XTTS nunca rodou de verdade ainda); o alto-falante do Buddy já fala (download do áudio em segundo plano desde 2026-12-22).
 
 ## Ideias aprovadas (backlog)
 
 **Planos detalhados:** `docs/plans/wake-word.md` (palavra de ativação "Ei, Buddy" com microWakeWord treinado na RTX 3070 Ti; aprovado, aguardando para começar).
 
-Feito em 2026-10-04: avisos + pomodoro + tarefa longa + modo foco; comandos de voz (mandar para sessão, status, aprovar); resumo do dia + uso do Claude no mês; GitHub; agenda (iCal); Jira/Slack (sem credenciais ainda); hub com allowlist de redes (hoje: local + Tailscale); ditado no Windows; firmware: portal Buddy-setup, OTA, voz no CoreS3 (ditar, comandos, falas), sensores (chacoalhar, tela para baixo, proximidade, luz). Pendentes de você: celular (Tailscale + HTTPS), URL iCal da agenda, tokens Jira/Slack, Tailscale + instalador no notebook Windows; pendentes do hardware: validar tudo do CoreS3, ajustar limiares, "Ei, Buddy".
+Feito em 2026-10-04: avisos + pomodoro + tarefa longa + modo foco; comandos de voz (mandar para sessão, status, aprovar); resumo do dia + uso do Claude no mês; GitHub; agenda (iCal); Jira/Slack (sem credenciais ainda); hub com allowlist de redes (hoje: local + Tailscale); ditado no Windows; firmware: portal Buddy-setup, OTA, voz no CoreS3 (ditar, comandos, falas), sensores (chacoalhar, tela para baixo, proximidade, luz). Pendentes de você: celular (Tailscale + HTTPS), URL iCal da agenda, tokens Jira/Slack, Tailscale + instalador no notebook Windows; pendentes do hardware: ajustar limiares de luz/proximidade, "Ei, Buddy".
 Feito em 2026-10-03: bateria (ícone, aviso na tela, alerta no Ubuntu em 15%/5%, brilho menor). Feito em 2026-10-02: skin "só os olhos" (simulador + firmware), cidade do clima configurável, `config.toml`, tamanho real no simulador.
 
 Feito: piadas no balão (faladas, com opção de desligar), temperatura de fora, tela de configurações (2026-10-01).

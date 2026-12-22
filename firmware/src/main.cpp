@@ -129,15 +129,66 @@ static void update_brightness(int battery, bool charging) {
   hal::board::set_brightness(level);
 }
 
-// Spoken replies, jokes and notices come as a URL on the hub: fetch and play.
+// Spoken replies, jokes and notices come as a URL on the hub. The download
+// (~0.5 s for a reply) runs in its own task so the face keeps animating; the
+// loop plays the WAV once it is in. A newer URL replaces one not yet fetched.
+static SemaphoreHandle_t audio_lock_ = nullptr;
+static TaskHandle_t audio_task_ = nullptr;
+static std::string audio_url_;        // next to fetch ("" = none)
+static net::HubConfig audio_hub_;     // copied in the loop: the hub address may change there
+static std::vector<uint8_t> audio_wav_;  // fetched, waiting for the loop to play it
+static bool audio_ready_ = false;
+
+static void audio_fetch_task(void*) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    for (;;) {
+      xSemaphoreTake(audio_lock_, portMAX_DELAY);
+      std::string url;
+      url.swap(audio_url_);
+      const net::HubConfig hub = audio_hub_;
+      xSemaphoreGive(audio_lock_);
+      if (url.empty()) break;
+      std::vector<uint8_t> wav;
+      const uint32_t started = millis();
+      const bool got = net::download(hub, url, wav);
+      Serial.printf("audio: download %s (%u bytes, %lu ms)\n", got ? "ok" : "failed", (unsigned)wav.size(),
+                    (unsigned long)(millis() - started));
+      if (!got) continue;
+      xSemaphoreTake(audio_lock_, portMAX_DELAY);
+      audio_wav_.swap(wav);
+      audio_ready_ = true;
+      xSemaphoreGive(audio_lock_);
+    }
+  }
+}
+
 static void play(const std::string& url) {
   if (!hal::board::kHasAudio || url.empty() || night_ || ui::settings().volume == "off") return;
+  if (!audio_task_) {
+    audio_lock_ = xSemaphoreCreateMutex();
+    xTaskCreatePinnedToCore(audio_fetch_task, "audio_fetch", 8192, nullptr, 1, &audio_task_, 0);
+  }
+  xSemaphoreTake(audio_lock_, portMAX_DELAY);
+  audio_url_ = url;
+  audio_hub_ = net::hub_config();
+  xSemaphoreGive(audio_lock_);
+  xTaskNotifyGive(audio_task_);
+}
+
+// From the loop: start a fetched WAV (the speaker is driven from this task).
+static void play_fetched() {
+  if (!audio_lock_) return;
   std::vector<uint8_t> wav;
-  const uint32_t started = millis();
-  const bool got = net::download(net::hub_config(), url, wav);
-  const bool playing = got && hal::board::play_wav(wav.data(), wav.size());
-  Serial.printf("audio: download %s (%u bytes, %lu ms), play %s\n", got ? "ok" : "failed", (unsigned)wav.size(),
-                (unsigned long)(millis() - started), playing ? "started" : "not started");
+  xSemaphoreTake(audio_lock_, portMAX_DELAY);
+  if (audio_ready_) {
+    wav.swap(audio_wav_);
+    audio_ready_ = false;
+  }
+  xSemaphoreGive(audio_lock_);
+  if (wav.empty() || night_) return;
+  const bool playing = hal::board::play_wav(wav.data(), wav.size());
+  Serial.printf("audio: play %s\n", playing ? "started" : "not started");
 }
 
 // ---- push-to-talk on the device (CoreS3 mic) ----
@@ -305,6 +356,7 @@ void loop() {
   static uint32_t busy_us = 0, window_at = 0;
   net::serial_loop();
   net::hub_loop();
+  play_fetched();
   hal::board::record_loop();
   if (hal::board::kHasSensors) {
     static uint32_t sensors_at = 0, joke_at = 0;
