@@ -1487,6 +1487,7 @@ void set_battery(int percent, bool charging) {
   // Charging below full: the fill grows from the charge to full, over and over,
   // like the simulator's batt-charge animation. Restarted only when it changes.
   const int from = charging && percent < 100 ? width : -1;
+  if (from < 0) lv_obj_set_width(batt_fill_, width);  // no animation: the fill shows the charge
   if (from != batt_anim_from_) {
     batt_anim_from_ = from;
     lv_anim_delete(batt_fill_, nullptr);

@@ -15,7 +15,7 @@ O CoreS3 está em uso na mesa: tela, toque, bateria, áudio (ditar, comandos de 
 
 Estado do hardware (2026-12-22):
 - **Redes:** o Buddy guarda até 5 redes WiFi (hoje MS_WIFI e RNV_MT_MESH, que não se enxergam) e acha o hub por mDNS (`_claude-buddy._tcp`). O cliente mDNS do ESP32 não traz os registros A, então o hub também manda os endereços no TXT `addrs` e o Buddy escolhe o da própria sub-rede. Nova rede: `firmware/tools/add_wifi.py "SSID"` (pede a senha sem eco).
-- **Tela girada 90°:** aparece às vezes depois de reinícios; o driver detectado é o certo (ILI9342C), mas a geometria sobe "em pé" (240x320 após `setRotation(1)`). Causa não achada no M5GFX. O boot registra a geometria e a restaura quando vem errada; a cada conexão o Buddy manda um `hello` (painel, motivo do reset) que o hub loga como `device connected: ...`. A correção automática ainda não foi vista agindo.
+- **Tela girada 90°:** o Michael observa que reinícios por software (OTA, `_restart` pela serial, "Reiniciar" no menu) costumam deixá-la girada; gravar pelo USB (reset por hardware, motivo 11) e não mandar `_restart` sem pedir. Detalhes: o driver detectado é o certo (ILI9342C), mas a geometria sobe "em pé" (240x320 após `setRotation(1)`). Causa não achada no M5GFX. O boot registra a geometria e a restaura quando vem errada; a cada conexão o Buddy manda um `hello` (painel, motivo do reset) que o hub loga como `device connected: ...`. A correção automática ainda não foi vista agindo.
 - **Pendente de calibrar:** sensor de luz (lê só 0-27) e limiar de proximidade.
 
 ## Máquinas do Michael
