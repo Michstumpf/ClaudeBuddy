@@ -34,9 +34,11 @@ HubConfig cfg_;
 HubConfig active_;            // cfg_ with the hub address in use
 size_t network_ = 0;          // index in cfg_.networks being tried
 uint32_t hub_tried_at_ = 0;   // when the WebSocket was last pointed at an address
+uint32_t hub_search_at_ = 0;  // when this network's WiFi came up without the hub
 bool ota_started_ = false;
 constexpr uint32_t kWifiTryMs = 15000;   // per network, before trying the next
 constexpr uint32_t kHubRetryMs = 20000;  // offline this long: look for the hub again
+constexpr uint32_t kHubMissMs = 60000;   // WiFi up but no hub this long: try the next saved network
 MessageHandler on_message_ = nullptr;
 StatusHandler on_status_ = nullptr;
 enum class Phase { Off, Wifi, Hub, Connected } phase_ = Phase::Off;
@@ -53,6 +55,11 @@ void on_ws_event(WStype_t type, uint8_t* payload, size_t length) {
       phase_ = Phase::Connected;
       connected_at_ = millis();
       Serial.println("hub: connected");
+      if (network_ != 0) {  // the network that reached the hub is tried first next time
+        add_network(cfg_, cfg_.networks[network_].ssid, cfg_.networks[network_].password);
+        network_ = 0;
+        save_config(cfg_);
+      }
       status("conectado", true);
       break;
     case WStype_DISCONNECTED:
@@ -152,7 +159,7 @@ void point_at_hub() {
   const uint32_t mask = (uint32_t)WiFi.subnetMask(), mine = (uint32_t)WiFi.localIP() & mask;
   IPAddress first, local;
   uint16_t first_port = 0, local_port = 0;
-  if (mdns_query_ptr("_claude-buddy", "_tcp", 3000, 4, &results) == ESP_OK) {
+  if (mdns_query_ptr("_claude-buddy", "_tcp", 1500, 4, &results) == ESP_OK) {
     for (mdns_result_t* r = results; r; r = r->next, found++) {
       auto consider = [&](const IPAddress& ip) {
         if (ip == IPAddress()) return;
@@ -219,7 +226,7 @@ void hub_begin(const HubConfig& cfg, MessageHandler on_message, StatusHandler on
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(false);  // hub_loop picks the network
   ws.onEvent(on_ws_event);
-  ws.setReconnectInterval(3000);
+  ws.setReconnectInterval(5000);  // each try blocks the loop up to WEBSOCKETS_TCP_TIMEOUT
   ws.enableHeartbeat(15000, 5000, 3);  // notices a hub that vanished without closing (~45 s)
   join(0);
   phase_ = Phase::Wifi;
@@ -234,11 +241,6 @@ void hub_loop() {
       if (WiFi.status() == WL_CONNECTED) {
         Serial.printf("hub: WiFi \"%s\" up (%s)\n", cfg_.networks[network_].ssid.c_str(),
                       WiFi.localIP().toString().c_str());
-        if (network_ != 0) {  // the network that worked is tried first next time
-          add_network(cfg_, cfg_.networks[network_].ssid, cfg_.networks[network_].password);
-          network_ = 0;
-          save_config(cfg_);
-        }
         if (!ota_started_) {
           // Firmware updates over WiFi (pio run -e m5_cores3_ota -t upload), the
           // hub token as password. Also starts mDNS, used to find the hub.
@@ -251,6 +253,7 @@ void hub_loop() {
         phase_ = Phase::Hub;
         status("procurando o hub…", false);
         hub_tried_at_ = 0;
+        hub_search_at_ = millis();
         point_at_hub();
       } else if (millis() - wifi_started_ > kWifiTryMs) {
         join(network_ + 1);  // keep trying, round the saved networks; the screen says why it is offline
@@ -266,8 +269,20 @@ void hub_loop() {
         return;
       }
       ws.loop();
+      if (phase_ != Phase::Hub) return;
+      // The WiFi works but the hub is not on it (the notebook is on the other
+      // network): after a minute, go round the saved networks.
+      if (cfg_.networks.size() > 1 && millis() - hub_search_at_ > kHubMissMs) {
+        Serial.printf("hub: not found on \"%s\", trying the next network\n", cfg_.networks[network_].ssid.c_str());
+        ws.disconnect();
+        active_.host.clear();  // point_at_hub starts afresh on the next network
+        phase_ = Phase::Wifi;
+        join(network_ + 1);
+        status("procurando o hub em outra rede…", false);
+        return;
+      }
       // The hub may have moved (the notebook joined another network): look again.
-      if (phase_ == Phase::Hub && millis() - hub_tried_at_ > kHubRetryMs) point_at_hub();
+      if (millis() - hub_tried_at_ > kHubRetryMs) point_at_hub();
       return;
   }
 }

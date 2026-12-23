@@ -154,7 +154,9 @@ static float last_mag = 1.0f;
 static uint32_t down_since = 0;
 
 static void ltr_begin() {
-  ltr_ready = M5.In_I2C.writeRegister8(kLtr, 0x80, 0x01, kI2cHz)    // ALS_CONTR: active, gain 1x
+  // ALS_CONTR: active, gain 48x (bits 4:2 = 110). At 1x the sensor behind the glass
+  // read 0-27 in a lit room; 48x covers about 0.02-1300 lux.
+  ltr_ready = M5.In_I2C.writeRegister8(kLtr, 0x80, 0x19, kI2cHz)
               && M5.In_I2C.writeRegister8(kLtr, 0x81, 0x03, kI2cHz) // PS_CONTR: active
               && M5.In_I2C.writeRegister8(kLtr, 0x84, 0x02, kI2cHz); // PS_MEAS_RATE: 100 ms
 }
